@@ -52,7 +52,7 @@ def call_xhs_mcp(tool: str, args: dict) -> dict:
     
     result = subprocess.run(
         [str(mcp_call), tool, json.dumps(args)],
-        capture_output=True, text=True, timeout=120
+        capture_output=True, text=True, timeout=300
     )
     
     if result.returncode != 0:
@@ -86,10 +86,21 @@ def get_feed_detail(feed_id: str, xsec_token: str, load_comments: bool = True) -
     args = {
         "feed_id": feed_id,
         "xsec_token": xsec_token,
-        "load_all_comments": load_comments
+        "load_all_comments": load_comments,
     }
     result = call_xhs_mcp("get_feed_detail", args)
-    return result.get("data", {})
+    data = result.get("data", {})
+
+    # 如果 load_all_comments 失败（评论为空），尝试不加载评论的 fallback
+    # 这样至少能获取 __INITIAL_STATE__ 中的初始评论
+    if load_comments and not get_comments_list(data):
+        print("  ⚠ 评论加载失败，尝试获取初始评论...", file=sys.stderr)
+        args["load_all_comments"] = False
+        fallback = call_xhs_mcp("get_feed_detail", args)
+        fallback_data = fallback.get("data", {})
+        if get_comments_list(fallback_data):
+            data = fallback_data
+    return data
 
 
 def format_timestamp(ts: int) -> str:
@@ -104,12 +115,34 @@ def format_timestamp(ts: int) -> str:
 
 
 def get_comments_list(post: dict) -> list:
-    """安全地获取评论列表"""
-    comments = post.get("comments", {})
-    if isinstance(comments, dict):
-        return comments.get("list", [])
-    elif isinstance(comments, list):
-        return comments
+    """安全地获取评论列表，兼容多种响应格式"""
+    # 直接在 post 下
+    comments = post.get("comments")
+    if comments:
+        if isinstance(comments, list):
+            return comments
+        if isinstance(comments, dict):
+            return comments.get("list", []) or comments.get("comments", [])
+
+    # 可能嵌套在 note 下
+    note = post.get("note", {})
+    if note:
+        comments = note.get("comments")
+        if comments:
+            if isinstance(comments, list):
+                return comments
+            if isinstance(comments, dict):
+                return comments.get("list", []) or comments.get("comments", [])
+
+    # 可能在 noteDetailData / commentData 等新结构下
+    for key in ("noteDetailData", "commentData", "comment_data"):
+        section = post.get(key, {})
+        if isinstance(section, dict):
+            for sub_key in ("comments", "list", "data"):
+                items = section.get(sub_key)
+                if isinstance(items, list) and items:
+                    return items
+
     return []
 
 

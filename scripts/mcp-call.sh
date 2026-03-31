@@ -73,7 +73,7 @@ CALL_PAYLOAD=$(jq -n \
   --argjson args "$TOOL_ARGS" \
   '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":$name,"arguments":$args}}')
 
-RESULT=$(curl --noproxy '*' -s --max-time 120 -X POST "$MCP_URL" \
+RESULT=$(curl --noproxy '*' -s --max-time 300 -X POST "$MCP_URL" \
   -H "Content-Type: application/json" \
   -H "Mcp-Session-Id: $SESSION_ID" \
   -d "$CALL_PAYLOAD")
